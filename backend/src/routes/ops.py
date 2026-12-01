@@ -30,6 +30,10 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE,
+        "sampling": {
+            "resource": "/api/runs/{run_id}/" + contract.SAMPLING_RESOURCE,
+            "rules": contract.SAMPLING_RULES,
+        },
     }
 
 

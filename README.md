@@ -17,9 +17,10 @@ curl --fail http://127.0.0.1:18268/api/workflow
 
 | 用户 | 角色权限 |
 |---|---|
-| analyst | 导入观测、提交计算、浏览并下载已发布产物 |
+| analyst | 导入观测、提交计算、浏览并下载已发布产物、创建抽验方案 |
 | reviewer | 审核门槛、记录最终结论、读取审计、下载已发布产物 |
 | reader | 查看观测、运行摘要和已发布产物 |
+| inspector | 上报工位异响急验、领取检验任务、提交回单 |
 
 ## 按班次交接
 
@@ -45,6 +46,17 @@ curl --fail http://127.0.0.1:18268/api/auth/login \
 
 批准后可从 `GET /api/runs/{id}/release/pattern-catalog` 获取群组与异常分数目录。下游可按 `mode=all|routine|review` 筛选，并以 `limit` 和 `offset` 分页。每次分页都返回发布批次 SHA-256。
 
+## 获批批次抽验
+
+获批运行可对初筛通过件（`review=false`）建立抽验方案：按异常分（`novelty_margin` 升序）划档，各档内等概率抽取，漏检率按入样概率加权（Horvitz-Thompson）估计。
+
+1. 分析员向 `POST /api/runs/{id}/sampling-plan` 提交 `strata_count`、`per_stratum`、`slots_per_shift` 及可选 `seed`。每个运行只有一份方案，重复提交返回原方案。方案把抽中件按班次台架容量排入各班次。
+2. `GET /api/runs/{id}/sampling-plan` 回读抽验依据：种子、分档边界、各件入样概率与权重、名单快照哈希及回单进度。`GET .../tasks` 查看跨班任务板。
+3. 检验岗通过 `POST .../urgent-reports` 上报工位异响，急验件插入当前班次并挤掉未开验的抽中件，被挤件跨班补测且名单与权重不变。抽中件转急验只复验一次，急验单与抽验单共用同一回单；未抽中的急验件不计入估计。
+4. 检验岗 `POST /api/sampling-tasks/{task_id}/claim` 领取当前班次任务并确认台架位。两岗并发领同一件时沿用先确认的台架位，同岗重试返回原台架位、不重复占用。
+5. 领件岗 `POST /api/sampling-tasks/{task_id}/receipt` 提交回单（`pass` 或 `defect`），重复提交同一结果返回原回单。
+6. 抽中件回单齐了，`GET .../estimate` 才报漏检率，否则返回 `409 receipts_incomplete`。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。
@@ -60,10 +72,11 @@ curl --fail http://127.0.0.1:18268/api/auth/login \
 
 ## 源码
 
-- `backend/src/domain/` 定义观测、算法、复核门槛和样本。
+- `backend/src/domain/` 定义观测、算法、复核门槛和样本；`domain/sampling.py` 实现分档等概率抽取与加权漏检率估计。
 - `backend/src/routes/`、`schemas/`、`services/`、`models/` 分别处理 HTTP、数据结构、业务和查询。
 - `backend/src/worker.py` 执行后台任务。PostgreSQL 保存队列和领取租约，Redis 加速唤醒并执行请求配额。
 - `backend/migrations/` 保存数据库约束。角色、作业状态及审核枚举同时见 `backend/src/enums.py`。
+- `backend/tests/` 覆盖抽验域逻辑与接口流程；集成测试需要可达的 PostgreSQL（`SAMPLING_TEST_DATABASE_URL`）。
 
 本地开发可在宿主机运行 Python 3.11。安装 `backend/requirements.txt` 并设置 `DATABASE_URL`、`REDIS_URL`、`JWT_SECRET` 后，在 `backend/` 执行 `uvicorn src.app:app` 及 `python -m src.worker`。也可以直接通过 Compose 验证完整工作流。
 

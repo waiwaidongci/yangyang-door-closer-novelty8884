@@ -15,6 +15,16 @@ MIN_ROWS = 35
 
 PRIMARY_OUTPUT = 'novelty_margin'
 
+SAMPLING_RESOURCE = 'sampling-plan'
+SAMPLING_RULES = [
+    '获批批次对初筛通过件抽验：按异常分划档，各档等概率抽取',
+    '漏检率按入样概率加权（Horvitz-Thompson）估计，仅统计抽中件',
+    '工位异响优先急验；挤掉的未开验抽中件跨班补测，原名单和权重不变',
+    '抽中件转急验只复验一次，急验单与抽验单共用同一回单',
+    '两岗并发领同一件沿用先确认的台架位，重试不重复占用台架',
+    '抽中件回单齐了才报漏检率，回读可查抽验依据',
+]
+
 
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False, strict=True)
